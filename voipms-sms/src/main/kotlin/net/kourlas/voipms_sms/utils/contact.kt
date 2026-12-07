@@ -30,6 +30,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
+import android.telephony.PhoneNumberUtils
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
@@ -73,7 +74,33 @@ private object ContactLookupCache {
     var generation = 0L
         private set
 
+    // Every phone number in the contacts provider, loaded with one query the
+    // first time a number is not in the cache
+    @Volatile
+    private var index: ContactIndex? = null
+
     fun get(phoneNumber: String): ContactLookupResult? = results[phoneNumber]
+
+    /**
+     * Returns the index of all contact phone numbers, loading it if needed,
+     * or null if it could not be loaded.
+     *
+     * @throws SecurityException If the app does not have the contacts
+     * permission.
+     */
+    fun getIndex(context: Context): ContactIndex? {
+        index?.let { return it }
+        val lookupGeneration = generation
+        val newIndex = ContactIndex.load(context) ?: return null
+        if (ensureObserverRegistered(context)) {
+            synchronized(this) {
+                if (lookupGeneration == generation) {
+                    index = newIndex
+                }
+            }
+        }
+        return newIndex
+    }
 
     /**
      * Stores a lookup result. The result is only cached once a contacts
@@ -114,6 +141,7 @@ private object ContactLookupCache {
                                 synchronized(this@ContactLookupCache) {
                                     generation++
                                     results.clear()
+                                    index = null
                                 }
                             }
                         })
@@ -129,8 +157,80 @@ private object ContactLookupCache {
 }
 
 /**
+ * All phone numbers in the contacts provider, grouped by their last seven
+ * digits (the same "minimum match" the provider's PhoneLookup uses), so that
+ * a number can be matched without a contacts provider query per number.
+ */
+private class ContactIndex(
+    private val numbersByMinMatch: Map<String, List<Pair<String, ContactLookupResult>>>
+) {
+    /**
+     * Finds the contact with the specified phone number, comparing candidates
+     * with the same loose rules as PhoneLookup.
+     */
+    fun find(context: Context, phoneNumber: String): ContactLookupResult {
+        val key = minMatchKey(phoneNumber) ?: return NO_CONTACT
+        for ((number, result) in numbersByMinMatch[key].orEmpty()) {
+            if (PhoneNumberUtils.compare(context, number, phoneNumber)) {
+                return result
+            }
+        }
+        return NO_CONTACT
+    }
+
+    companion object {
+        val NO_CONTACT = ContactLookupResult(null, null)
+
+        private fun minMatchKey(phoneNumber: String): String? =
+            phoneNumber.filter { it.isDigit() }.takeLast(7).ifEmpty { null }
+
+        /**
+         * Loads every contact phone number with a single query.
+         *
+         * @return Null if the contacts provider is unavailable.
+         * @throws SecurityException If the app does not have the contacts
+         * permission.
+         */
+        fun load(context: Context): ContactIndex? {
+            val numbers =
+                HashMap<String, MutableList<Pair<String, ContactLookupResult>>>()
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.NUMBER,
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI
+                ),
+                null, null, null
+            )?.use { cursor ->
+                val numberColumn = cursor.getColumnIndexOrThrow(
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                )
+                val nameColumn = cursor.getColumnIndexOrThrow(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
+                )
+                val photoColumn = cursor.getColumnIndexOrThrow(
+                    ContactsContract.CommonDataKinds.Phone.PHOTO_THUMBNAIL_URI
+                )
+                while (cursor.moveToNext()) {
+                    val number = cursor.getString(numberColumn) ?: continue
+                    val key = minMatchKey(number) ?: continue
+                    numbers.getOrPut(key) { mutableListOf() }.add(
+                        number to ContactLookupResult(
+                            cursor.getString(nameColumn),
+                            cursor.getString(photoColumn)
+                        )
+                    )
+                }
+            } ?: return null
+            return ContactIndex(numbers)
+        }
+    }
+}
+
+/**
  * Looks up the name and photo URI of the contact with the specified phone
- * number in a single contacts provider query, using the process-wide cache.
+ * number, using the process-wide cache and index of contact phone numbers.
  *
  * @throws SecurityException If the app does not have the contacts
  * permission. Nothing is cached in this case.
@@ -142,6 +242,13 @@ private fun lookupContact(
     ContactLookupCache.get(phoneNumber)?.let { return it }
     val generation = ContactLookupCache.generation
 
+    ContactLookupCache.getIndex(context)?.let { index ->
+        val result = index.find(context, phoneNumber)
+        ContactLookupCache.put(context, phoneNumber, result, generation)
+        return result
+    }
+
+    // Fall back to querying the contacts provider for this number alone
     val uri = Uri.withAppendedPath(
         ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
         Uri.encode(phoneNumber)

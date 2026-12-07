@@ -18,6 +18,7 @@
 package net.kourlas.voipms_sms.utils
 
 import android.content.Context
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -26,6 +27,8 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.ContactsContract
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -36,8 +39,143 @@ import net.kourlas.voipms_sms.BuildConfig
 import net.kourlas.voipms_sms.R
 import net.kourlas.voipms_sms.demo.getNewConversationContacts
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "Contact"
+
+/**
+ * The result of looking up a phone number in the Android contacts provider.
+ * Both fields are null if the number does not belong to a contact.
+ */
+private data class ContactLookupResult(
+    val name: String?,
+    val photoUri: String?
+)
+
+/**
+ * Process-wide cache of contact lookups by phone number. Unlike the
+ * per-caller caches, this also remembers numbers that do not belong to any
+ * contact, which are most of the numbers in a large message history; without
+ * that, every refresh of the conversations list repeats a contacts provider
+ * query for each of them.
+ *
+ * The cache is cleared whenever the contacts provider reports a change.
+ */
+private object ContactLookupCache {
+    private val results = ConcurrentHashMap<String, ContactLookupResult>()
+
+    @Volatile
+    private var observerRegistered = false
+
+    // Incremented on every contacts change, so that a lookup that was in
+    // progress during a change does not cache its possibly stale result
+    @Volatile
+    var generation = 0L
+        private set
+
+    fun get(phoneNumber: String): ContactLookupResult? = results[phoneNumber]
+
+    /**
+     * Stores a lookup result. The result is only cached once a contacts
+     * observer is registered, so that cached results can never go stale.
+     */
+    fun put(
+        context: Context,
+        phoneNumber: String,
+        result: ContactLookupResult,
+        lookupGeneration: Long
+    ) {
+        if (ensureObserverRegistered(context)) {
+            synchronized(this) {
+                if (lookupGeneration == generation) {
+                    results[phoneNumber] = result
+                }
+            }
+        }
+    }
+
+    private fun ensureObserverRegistered(context: Context): Boolean {
+        if (observerRegistered) {
+            return true
+        }
+        synchronized(this) {
+            if (observerRegistered) {
+                return true
+            }
+            try {
+                context.applicationContext.contentResolver
+                    .registerContentObserver(
+                        ContactsContract.AUTHORITY_URI,
+                        true,
+                        object : ContentObserver(
+                            Handler(Looper.getMainLooper())
+                        ) {
+                            override fun onChange(selfChange: Boolean) {
+                                synchronized(this@ContactLookupCache) {
+                                    generation++
+                                    results.clear()
+                                }
+                            }
+                        })
+                observerRegistered = true
+            } catch (e: Exception) {
+                // Without an observer we cannot tell when the cache is stale,
+                // so we do not cache anything.
+                Log.w(TAG, "Failed to register contacts observer", e)
+            }
+            return observerRegistered
+        }
+    }
+}
+
+/**
+ * Looks up the name and photo URI of the contact with the specified phone
+ * number in a single contacts provider query, using the process-wide cache.
+ *
+ * @throws SecurityException If the app does not have the contacts
+ * permission. Nothing is cached in this case.
+ */
+private fun lookupContact(
+    context: Context,
+    phoneNumber: String
+): ContactLookupResult {
+    ContactLookupCache.get(phoneNumber)?.let { return it }
+    val generation = ContactLookupCache.generation
+
+    val uri = Uri.withAppendedPath(
+        ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+        Uri.encode(phoneNumber)
+    )
+    val result = context.contentResolver.query(
+        uri,
+        arrayOf(
+            ContactsContract.PhoneLookup._ID,
+            ContactsContract.PhoneLookup.DISPLAY_NAME,
+            ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI
+        ),
+        null, null, null
+    )?.use { cursor ->
+        if (cursor.moveToFirst()) {
+            ContactLookupResult(
+                cursor.getString(
+                    cursor.getColumnIndexOrThrow(
+                        ContactsContract.PhoneLookup.DISPLAY_NAME
+                    )
+                ),
+                cursor.getString(
+                    cursor.getColumnIndexOrThrow(
+                        ContactsContract.PhoneLookup.PHOTO_THUMBNAIL_URI
+                    )
+                )
+            )
+        } else {
+            ContactLookupResult(null, null)
+        }
+    } ?: return ContactLookupResult(null, null)
+
+    ContactLookupCache.put(context, phoneNumber, result, generation)
+    return result
+}
 
 /**
  * Gets the name of a contact from the Android contacts provider, given a
@@ -60,35 +198,11 @@ fun getContactName(
             return null
         }
 
-        val uri = Uri.withAppendedPath(
-            ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
-            Uri.encode(phoneNumber)
-        )
-        val cursor = context.contentResolver.query(
-            uri,
-            arrayOf(
-                ContactsContract.PhoneLookup._ID,
-                ContactsContract.PhoneLookup.DISPLAY_NAME
-            ),
-            null, null, null
-        )
-        if (cursor != null) {
-            if (cursor.moveToFirst()) {
-                val name = cursor.getString(
-                    cursor.getColumnIndexOrThrow(
-                        ContactsContract.PhoneLookup.DISPLAY_NAME
-                    )
-                )
-                cursor.close()
-                if (contactNameCache != null && name != null) {
-                    contactNameCache[phoneNumber] = name
-                }
-                return name
-            } else {
-                cursor.close()
-            }
+        val name = lookupContact(context, phoneNumber).name
+        if (contactNameCache != null && name != null) {
+            contactNameCache[phoneNumber] = name
         }
-        return null
+        return name
     } catch (_: SecurityException) {
         // The app does not have the contacts permission.
         return null
@@ -225,18 +339,11 @@ fun getContactPhotoUri(
             return contactPhotoUriCache[phoneNumber]
         }
 
-        val uri = Uri.withAppendedPath(
-            ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
-            Uri.encode(phoneNumber)
-        )
-        val photoUri = getContactPhotoUri(context, uri)
-        if (photoUri != null) {
-            if (contactPhotoUriCache != null) {
-                contactPhotoUriCache[phoneNumber] = photoUri
-            }
-            return photoUri
+        val photoUri = lookupContact(context, phoneNumber).photoUri
+        if (photoUri != null && contactPhotoUriCache != null) {
+            contactPhotoUriCache[phoneNumber] = photoUri
         }
-        return null
+        return photoUri
     } catch (_: SecurityException) {
         // The app does not have the contacts permission.
         return null

@@ -618,6 +618,14 @@ class Database private constructor(private val context: Context) {
         }
 
     /**
+     * Returns the IDs of all archived conversations.
+     */
+    suspend fun getArchivedConversationIds(): Set<ConversationId> =
+        importExportLock.read {
+            database.archivedDao().getArchivedConversationIds().toSet()
+        }
+
+    /**
      * Returns whether the specified conversation is archived.
      */
     suspend fun isConversationArchived(

@@ -23,6 +23,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import net.kourlas.voipms_sms.database.entities.Archived
 import net.kourlas.voipms_sms.database.entities.Sms
+import net.kourlas.voipms_sms.sms.ConversationId
 
 @Dao
 interface ArchivedDao {
@@ -43,6 +44,11 @@ interface ArchivedDao {
         "SELECT * FROM ${Archived.TABLE_NAME} WHERE ${Sms.COLUMN_DID} = :did AND ${Sms.COLUMN_CONTACT} = :contact LIMIT 1"
     )
     suspend fun getConversation(did: String, contact: String): Archived?
+
+    @Query(
+        "SELECT ${Archived.COLUMN_DID}, ${Archived.COLUMN_CONTACT} FROM ${Archived.TABLE_NAME} WHERE ${Archived.COLUMN_ARCHIVED} = 1"
+    )
+    suspend fun getArchivedConversationIds(): List<ConversationId>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun update(archived: Archived)

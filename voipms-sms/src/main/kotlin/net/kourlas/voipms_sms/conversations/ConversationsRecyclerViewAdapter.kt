@@ -393,6 +393,10 @@ class ConversationsRecyclerViewAdapter<T>(
             if (!BuildConfig.IS_DEMO) {
                 val activeDid = getActiveDid(activity)
                 runBlocking {
+                    // Fetch the archived conversations once rather than
+                    // querying the database for each conversation
+                    val archivedIds = Database.getInstance(activity)
+                        .getArchivedConversationIds()
                     resultsObject.messages.addAll(
                         Database.getInstance(activity)
                             .getConversationsMessageMostRecentFiltered(
@@ -405,8 +409,7 @@ class ConversationsRecyclerViewAdapter<T>(
                                 constraint.toString()
                                     .trim()
                                     .lowercase(Locale.getDefault())).filter {
-                                val archived = Database.getInstance(activity)
-                                    .isConversationArchived(it.conversationId)
+                                val archived = it.conversationId in archivedIds
                                 if (activity is ConversationsArchivedActivity) {
                                     archived
                                 } else {

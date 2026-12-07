@@ -1091,7 +1091,7 @@ class Database private constructor(private val context: Context) {
     companion object {
         private const val DATABASE_NAME = "sms.db"
         private const val IMPORT_FILE_NAME = "import.db"
-        const val DATABASE_VERSION = 11
+        const val DATABASE_VERSION = 12
 
         // The oldest schema version with a migration path to
         // DATABASE_VERSION.

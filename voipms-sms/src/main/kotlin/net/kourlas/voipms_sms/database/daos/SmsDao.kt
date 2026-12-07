@@ -105,6 +105,16 @@ interface SmsDao {
         contact: String
     ): Sms?
 
+    /**
+     * Gets the most recent message in each conversation associated with the
+     * specified DIDs, in a single query. The ordering within a conversation
+     * matches getConversationMessageMostRecent.
+     */
+    @Query(
+        "SELECT * FROM ${Sms.TABLE_NAME} WHERE ${Sms.COLUMN_DATABASE_ID} IN (SELECT (SELECT s2.${Sms.COLUMN_DATABASE_ID} FROM ${Sms.TABLE_NAME} s2 WHERE s2.${Sms.COLUMN_DID} = c.${Sms.COLUMN_DID} AND s2.${Sms.COLUMN_CONTACT} = c.${Sms.COLUMN_CONTACT} ORDER BY s2.${Sms.COLUMN_DELIVERY_IN_PROGRESS} DESC, s2.${Sms.COLUMN_DATE} DESC, s2.${Sms.COLUMN_VOIP_ID} DESC, s2.${Sms.COLUMN_DATABASE_ID} DESC LIMIT 1) FROM (SELECT DISTINCT ${Sms.COLUMN_DID}, ${Sms.COLUMN_CONTACT} FROM ${Sms.TABLE_NAME} WHERE ${Sms.COLUMN_DID} IN(:dids)) c)"
+    )
+    suspend fun getConversationsMessageMostRecent(dids: Set<String>): List<Sms>
+
     @Query(
         "SELECT * FROM ${Sms.TABLE_NAME} WHERE ${Sms.COLUMN_DID} = :did AND ${Sms.COLUMN_CONTACT} = :contact AND (${Sms.COLUMN_TEXT} LIKE '%' || :filterConstraint || '%' COLLATE NOCASE) ORDER BY ${Sms.COLUMN_DELIVERY_IN_PROGRESS} DESC, ${Sms.COLUMN_DATE} DESC, ${Sms.COLUMN_VOIP_ID} DESC, ${Sms.COLUMN_DATABASE_ID} DESC LIMIT 1"
     )

@@ -978,7 +978,17 @@ class Database private constructor(private val context: Context) {
         val numericFilterConstraint = getDigitsOfString(filterConstraint)
 
         var messages = mutableListOf<Message>()
-        for (conversationId in getConversationIdsWithoutLock(dids)) {
+        val filteredConversationIds = if (filterConstraint.isEmpty()) {
+            // Without a filter, fetch the most recent message of every
+            // conversation in one query rather than one query per
+            // conversation.
+            database.smsDao().getConversationsMessageMostRecent(dids)
+                .mapTo(messages) { it.toMessage() }
+            emptySet()
+        } else {
+            getConversationIdsWithoutLock(dids)
+        }
+        for (conversationId in filteredConversationIds) {
             // If we are using filters, first check to see if our filter
             // matches the the DID phone number, contact phone number, and
             // message text, since we can check those using SQL.

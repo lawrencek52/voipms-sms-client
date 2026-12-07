@@ -780,8 +780,24 @@ class Database private constructor(private val context: Context) {
                     )
                 }
                 val conversationIdStrings =
-                    messages.map { it.conversationId.getId() }
-                val shortcutInfoList = messages.map {
+                    messages.map { it.conversationId.getId() }.toSet()
+
+                // Only build shortcuts for the conversations that will be
+                // dynamic shortcuts, plus those the system already has
+                // (pinned or cached) and so need updating. Building one for
+                // every conversation means a contact lookup and a bitmap
+                // for each, which is slow for large databases.
+                val existingShortcutIds = ShortcutManagerCompat.getShortcuts(
+                    context,
+                    ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or
+                        ShortcutManagerCompat.FLAG_MATCH_PINNED or
+                        ShortcutManagerCompat.FLAG_MATCH_CACHED
+                ).map { it.id }.toSet()
+                val shortcutMessages = messages.filterIndexed { i, message ->
+                    i < maxCount ||
+                        message.conversationId.getId() in existingShortcutIds
+                }
+                val shortcutInfoList = shortcutMessages.map {
                     val intent =
                         Intent(context, ConversationActivity::class.java)
                     intent.action = "android.intent.action.VIEW"

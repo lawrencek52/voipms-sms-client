@@ -383,7 +383,12 @@ class ConversationsRecyclerViewAdapter<T>(
     override fun iterator(): Iterator<ConversationItem> =
         conversationItems.iterator()
 
-    override fun getFilter(): Filter = object : Filter() {
+    // Return the same Filter every time, so that refresh requests made while
+    // one is running are coalesced by its worker thread rather than each
+    // running in parallel on a new one
+    override fun getFilter(): Filter = conversationsFilter
+
+    private val conversationsFilter: Filter = object : Filter() {
         /**
          * Perform filtering using the specified filter constraint.
          */

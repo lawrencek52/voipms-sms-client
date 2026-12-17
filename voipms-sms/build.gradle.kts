@@ -155,6 +155,12 @@ dependencies {
 
     // fdroid-remove-end
 
+    // UnifiedPush, for push notifications without Firebase. Its Tink classes
+    // are already provided by tink-android, through androidx.security.
+    "fdroidImplementation"(libs.unifiedpush.connector) {
+        exclude(group = "com.google.crypto.tink", module = "tink")
+    }
+
     // Other third-party libraries
     implementation(libs.moshi.adapters)
     implementation(libs.moshi)

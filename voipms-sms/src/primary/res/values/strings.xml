@@ -27,6 +27,5 @@
     <!-- WORKERS -->
 
     <!-- PushNotificationsRegistrationWorker -->
-    <string name="push_notifications_work_id">net.kourlas.voipms_sms.PUSH_NOTIF_WORK_ID</string>
     <string name="push_notifications_fail_google_play">Register failed: Google Play Services unavailable</string>
 </resources>

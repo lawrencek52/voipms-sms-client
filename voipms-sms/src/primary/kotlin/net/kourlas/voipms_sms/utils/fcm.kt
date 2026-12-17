@@ -37,6 +37,14 @@ import net.kourlas.voipms_sms.preferences.setSetupCompletedForVersion
 private const val TAG = "Fcm"
 
 /**
+ * Gets the URL that VoIP.ms should call when a DID receives a message: the
+ * relay that sends a Firebase Cloud Messaging push to the DID's topic.
+ */
+@Suppress("UNUSED_PARAMETER")
+fun getPushCallbackUrl(context: Context): String =
+    "https://voipmssms-notify.kourlas.com/?did={TO}"
+
+/**
  * Retrieves the Firebase installation ID.
  */
 suspend fun getInstallationId(): String {

@@ -28,6 +28,7 @@ roomVersion = "2.8.5"
 securityCrypto = "1.1.0-alpha06"
 sharetarget = "1.2.0"
 swiperefreshlayout = "1.2.0"
+unifiedpushConnector = "3.3.6"
 workRuntimeKtx = "2.12.0"
 
 [libraries]
@@ -45,6 +46,7 @@ androidx-security-crypto = { module = "androidx.security:security-crypto", versi
 androidx-sharetarget = { module = "androidx.sharetarget:sharetarget", version.ref = "sharetarget" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
 androidx-swiperefreshlayout = { module = "androidx.swiperefreshlayout:swiperefreshlayout", version.ref = "swiperefreshlayout" }
+unifiedpush-connector = { module = "org.unifiedpush.android:connector", version.ref = "unifiedpushConnector" }
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "workRuntimeKtx" }
 google-firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 google-firebase-messaging = { module = "com.google.firebase:firebase-messaging" }

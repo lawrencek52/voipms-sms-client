@@ -351,6 +351,7 @@
     <string name="sync_complete_full" translatable="false">net.kourlas.voipms_sms.SYNC_COMPLETE_FULL</string>
 
     <!-- Push notifications registration complete receiver -->
+    <string name="push_notifications_work_id" translatable="false">net.kourlas.voipms_sms.PUSH_NOTIF_WORK_ID</string>
     <string name="push_notifications_reg_complete_action" translatable="false">net.kourlas.voipms_sms.PUSH_NOTIFICATIONS_REG_COMPLETE_ACTION</string>
     <string name="push_notifications_reg_complete_failed_dids" translatable="false">net.kourlas.voipms_sms.PUSH_NOTIFICATIONS_REG_COMPLETE_FAILED_DIDS</string>
 

@@ -40,6 +40,7 @@ import net.kourlas.voipms_sms.preferences.didsConfigured
 import net.kourlas.voipms_sms.preferences.getDids
 import net.kourlas.voipms_sms.preferences.getEmail
 import net.kourlas.voipms_sms.preferences.getPassword
+import net.kourlas.voipms_sms.utils.getPushCallbackUrl
 import net.kourlas.voipms_sms.utils.httpPostWithMultipartFormData
 import java.io.IOException
 
@@ -71,17 +72,24 @@ class NotificationsRegistrationWorker(
 
         val dids = getDids(applicationContext, onlyShowNotifications = true)
         var callbackFailedDids: Set<String>? = null
-        try {
-            // Try to register URL callbacks with VoIP.ms for DIDs
-            val responses = getVoipMsApiCallbackResponses(dids)
-            callbackFailedDids = parseVoipMsApiCallbackResponses(
-                dids,
-                responses
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to register URL callbacks", e)
+        val callbackUrl = getPushCallbackUrl(applicationContext)
+        if (callbackUrl == null) {
+            // There is no push endpoint to give VoIP.ms, so no DID can be
+            // registered
+            callbackFailedDids = dids
+        } else {
+            try {
+                // Try to register URL callbacks with VoIP.ms for DIDs
+                val responses = getVoipMsApiCallbackResponses(dids, callbackUrl)
+                callbackFailedDids = parseVoipMsApiCallbackResponses(
+                    dids,
+                    responses
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to register URL callbacks", e)
+            }
         }
 
         // Send broadcast with DIDs that failed registration
@@ -132,7 +140,8 @@ class NotificationsRegistrationWorker(
      * Gets the response of a setSMS call to the VoIP.ms API for each DID.
      */
     private suspend fun getVoipMsApiCallbackResponses(
-        dids: Set<String>
+        dids: Set<String>,
+        callbackUrl: String
     ): Map<String, List<RegisterResponse?>> {
         val responses = mutableMapOf<String, MutableList<RegisterResponse?>>()
         for (did in dids) {
@@ -149,9 +158,7 @@ class NotificationsRegistrationWorker(
                             "did" to did,
                             "enable" to "1",
                             "url_callback_enable" to "1",
-                            ("url_callback"
-                                to "https://voipmssms-notify.kourlas.com/"
-                                + "?did={TO}"),
+                            "url_callback" to callbackUrl,
                             "url_callback_retry" to "0"
                         )
                     )
